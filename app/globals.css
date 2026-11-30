@@ -28,6 +28,10 @@
   --ready-border: #bfd092;
   --accent-hairline: rgba(61, 86, 0, 0.22);
   --accent-glow: rgba(200, 239, 90, 0.22);
+  --celebrate-coral: #ff7a59;
+  --celebrate-gold: #ffc93c;
+  --celebrate-sky: #5ab8ff;
+  --finish-ready-glow: color-mix(in srgb, var(--accent) 70%, transparent);
   --inverse-text: #fff;
   --chrome-bg: rgba(250, 249, 244, 0.94);
   --chrome-border: rgba(185, 190, 180, 0.88);
@@ -291,6 +295,8 @@ small {
 }
 
 .is-logging .workout-heading {
+  /* The logging toolbar is 60px, not the 68px app header; a larger offset leaves a gap that sets scroll through. */
+  top: calc(60px + env(safe-area-inset-top));
   margin: 12px 0 0;
   align-items: center;
   gap: 8px;
@@ -738,6 +744,8 @@ small {
 .section-heading {
   display: flex;
   align-items: flex-end;
+  /* Align text-button labels with the heading text, not with the bottom of their 44px touch targets. */
+  align-items: last baseline;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 10px;
@@ -4338,20 +4346,6 @@ body.is-reordering-exercises {
   font-style: italic;
 }
 
-.summary-mark {
-  display: grid;
-  width: 64px;
-  height: 64px;
-  margin: 2px auto 14px;
-  place-items: center;
-  border: 2px solid #8fb82e;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 1.55rem;
-  font-weight: 800;
-}
-
 .summary-copy {
   max-width: 28rem;
   margin: 0 auto 17px;
@@ -4361,6 +4355,187 @@ body.is-reordering-exercises {
 
 .summary-copy + .detail-summary {
   margin-bottom: 16px;
+}
+
+/* End-of-workout celebration: pop, draw, burst, then the numbers count up. */
+.celebration-sheet {
+  animation: celebration-sheet-enter 560ms cubic-bezier(0.2, 0.9, 0.3, 1.08) both;
+}
+
+.celebration-sheet .modal-header {
+  animation: celebration-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 80ms both;
+}
+
+.celebration-mark {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  width: 72px;
+  height: 72px;
+  margin: 4px auto 16px;
+  place-items: center;
+}
+
+.celebration-disc,
+.celebration-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+
+.celebration-disc {
+  border: 2px solid var(--accent-strong);
+  background: var(--accent);
+  box-shadow: 0 10px 28px var(--accent-glow);
+  animation: celebration-pop 620ms cubic-bezier(0.34, 1.56, 0.64, 1) 120ms both;
+}
+
+.celebration-ring {
+  border: 3px solid var(--accent);
+  opacity: 0;
+  /* forwards, not both: the ring must stay hidden until the disc has popped. */
+  animation: celebration-ring 1100ms cubic-bezier(0.2, 0.7, 0.3, 1) 360ms forwards;
+}
+
+.celebration-check {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 6.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: celebration-check-draw 360ms cubic-bezier(0.65, 0, 0.35, 1) 430ms forwards;
+}
+
+.celebration-confetti {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.celebration-confetti i {
+  position: absolute;
+  top: -5px;
+  left: -3px;
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--color);
+  opacity: 0;
+  animation: celebration-confetti var(--duration) cubic-bezier(0.12, 0.62, 0.3, 1) calc(300ms + var(--delay)) forwards;
+}
+
+.celebration-confetti i.is-round {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.workout-celebration .summary-copy {
+  animation: celebration-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 260ms both;
+}
+
+.celebration-stats > div {
+  display: grid;
+  align-content: start;
+  animation: celebration-rise 460ms cubic-bezier(0.2, 0.8, 0.2, 1) calc(340ms + var(--index) * 90ms) both;
+}
+
+.celebration-stats small {
+  white-space: nowrap;
+}
+
+.celebration-stat-detail {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.celebration-records {
+  margin: 0 0 16px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--accent-strong);
+  border-radius: 16px;
+  background: var(--accent-soft);
+  animation: celebration-rise 460ms cubic-bezier(0.2, 0.8, 0.2, 1) 640ms both;
+}
+
+.workout-celebration .celebration-records .section-kicker {
+  color: var(--accent-ink);
+}
+
+.celebration-records ul {
+  display: grid;
+  margin: 10px 0 0;
+  padding: 0;
+  gap: 10px;
+  list-style: none;
+}
+
+.celebration-records li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  animation: celebration-record-in 520ms cubic-bezier(0.34, 1.56, 0.64, 1) calc(780ms + var(--index) * 110ms) both;
+}
+
+.celebration-record-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  animation: celebration-trophy 700ms ease-out calc(1000ms + var(--index) * 110ms) both;
+}
+
+.celebration-record-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.celebration-record-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.celebration-record-copy small {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.celebration-record-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.celebration-cta {
+  animation: celebration-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 520ms both;
+}
+
+.workout-celebration.is-static *,
+.celebration-sheet:has(.is-static),
+.celebration-sheet:has(.is-static) .modal-header {
+  animation: none !important;
+}
+
+.workout-celebration.is-static .celebration-check {
+  stroke-dashoffset: 0;
 }
 
 .loading-screen {
@@ -4711,6 +4886,115 @@ body.is-reordering-exercises {
   to {
     opacity: 1;
     transform: translate(-50%, 0);
+  }
+}
+
+@keyframes celebration-sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(48px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes celebration-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes celebration-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes celebration-ring {
+  0% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+@keyframes celebration-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes celebration-confetti {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(0.5);
+  }
+
+  40% {
+    opacity: 1;
+    transform: translate(var(--dx), var(--dy)) rotate(calc(var(--spin) * 0.45)) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--dx) * 1.18), calc(var(--dy) + var(--fall))) rotate(var(--spin)) scale(0.85);
+  }
+}
+
+@keyframes celebration-record-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes celebration-trophy {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+
+  30% {
+    transform: rotate(-14deg) scale(1.15);
+  }
+
+  60% {
+    transform: rotate(10deg) scale(1.08);
+  }
+}
+
+@keyframes finish-ready-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--finish-ready-glow);
+  }
+
+  70%,
+  100% {
+    box-shadow: 0 0 0 12px transparent;
   }
 }
 
@@ -5295,4 +5579,16 @@ body.is-reordering-exercises {
 
 .settings-section .setting-row > span:first-child strong {
   white-space: nowrap;
+}
+
+/* Every set is done: the Finish action lights up and pulses a few times to invite saving. */
+.compact-workout-toolbar .finish-button.is-ready {
+  gap: 6px;
+  animation: finish-ready-pulse 1500ms ease-out 3;
+}
+
+:root[data-palette="lime"] .compact-workout-toolbar .finish-button.is-ready {
+  border-color: var(--accent-strong);
+  background: var(--accent);
+  color: var(--on-accent);
 }

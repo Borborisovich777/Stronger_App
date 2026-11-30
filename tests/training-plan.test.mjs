@@ -92,3 +92,15 @@ test("a new plan picks up templates named Lower and Upper in A, B order", () => 
   ];
   assert.deepEqual(guessTrainingPlan(named), { lower: ["l-a", "l-b"], upper: ["u-a", "u-b"], days: DEFAULT_PLAN_DAYS });
 });
+
+test("two plan sessions on one day count in the order they were done", () => {
+  const at = (workoutDate, sourceRoutineId, hour) => {
+    const startedAt = Date.UTC(2026, 10, Number(workoutDate.slice(8)), hour);
+    return { ...session(workoutDate, sourceRoutineId), id: `${workoutDate}-${sourceRoutineId}-${hour}`, startedAt, finishedAt: startedAt + 3_600_000 };
+  };
+  // Saved history is newest first: Lower B was finished after Lower A on Saturday.
+  const history = [at("2026-11-28", "lower-b", 18), at("2026-11-28", "lower-a", 16), at("2026-11-25", "upper-a", 17), at("2026-11-23", "lower-a", 17)];
+  const days = planDays(plan, history, "2026-11-28", 3);
+  assert.deepEqual(summary(days), ["2026-11-28 done", "2026-11-29 upper-b", "2026-11-30 lower-a"]);
+  assert.equal(days[0].routineId, "lower-b");
+});

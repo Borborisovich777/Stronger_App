@@ -17,6 +17,8 @@ const INCREMENT_STEPS: Record<ProgressionIncrementKind, Record<WeightUnit, numbe
 };
 
 const MACHINE_PATTERN = /\b(cable|machine|pec-deck|leg-press|hack-squat|lat-pulldown|pulldown|seated-row|face-pull|pushdown)\b/;
+// A barbell variant of a machine movement (Hack Squat (Barbell)) is loaded with plates on a bar.
+const BARBELL_PATTERN = /\bbarbell\b/;
 // Loaded with plates rather than a pin stack.
 const PLATE_LOADED_PATTERN = /\b(smith|plate-loaded)\b/;
 const ISOLATION_PATTERN = /\b(curl|raise|fly|extension|kickback|skull-?crusher|pullover|wrist)\b/;
@@ -36,7 +38,7 @@ export function progressionIncrementKind(exercise: { exerciseKey: string; name: 
   if (equipment === "Cable" || equipment === "Machine") return "machine";
   const text = exerciseText(exercise.exerciseKey, exercise.name);
   if (PLATE_LOADED_PATTERN.test(text)) return "barbell";
-  if (MACHINE_PATTERN.test(text)) return "machine";
+  if (MACHINE_PATTERN.test(text) && !BARBELL_PATTERN.test(text)) return "machine";
   // Calf raises load like compounds even though their names say "raise".
   if (ISOLATION_PATTERN.test(text) && !/\bcalf\b/.test(text)) return "isolation";
   if (equipment === "Dumbbells" || DUMBBELL_PATTERN.test(text)) return "dumbbell";

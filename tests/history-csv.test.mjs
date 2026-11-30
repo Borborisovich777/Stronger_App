@@ -159,3 +159,12 @@ test("exports timed measurements and weight modes without losing existing effort
   const empty = parseCsv(historyCsv.buildHistoryCsv([session({ id: "empty", name: "Empty", date: "2026-09-03", startedAt: 1000, exercises: [] })]));
   assert.equal(empty[1].length, empty[0].length);
 });
+
+test("duration excludes paused time, matching History and reports", () => {
+  const startedAt = Date.parse("2026-11-29T18:00:00.000Z");
+  const rows = parseCsv(historyCsv.buildHistoryCsv([{
+    ...session({ id: "paused", name: "Legs", date: "2026-11-29", startedAt, finishedAt: startedAt + 15 * 3_600_000 + 10 * 60_000 }),
+    timerPausedDurationMs: 12 * 3_600_000,
+  }]));
+  assert.equal(rows[1][2], String(3 * 3_600 + 10 * 60));
+});

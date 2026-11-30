@@ -2655,7 +2655,7 @@ export const BUILT_IN_EXERCISES: BuiltInExercise[] = [
     "name": "Triceps Dip (Assisted)",
     "category": "Arms",
     "tracking": "weight-reps",
-    "weightMode": "external",
+    "weightMode": "assistance",
     "aliases": [
       "Triceps Dip (Assisted)"
     ],

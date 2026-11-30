@@ -87,8 +87,11 @@ export function planSessions(history: readonly WorkoutSession[], plan: TrainingP
     if (!routineId) return [];
     const type: PlanType | null = plan.lower.includes(routineId) ? "lower" : plan.upper.includes(routineId) ? "upper" : null;
     const trained = session.exercises.some((exercise) => exercise.sets.some((set) => !set.dropSetOf && isCompletedTrackedSet(set, exercise)));
-    return type && trained ? [{ date: session.workoutDate, type, routineId }] : [];
-  }).sort((first, second) => first.date.localeCompare(second.date));
+    return type && trained ? [{ planned: { date: session.workoutDate, type, routineId }, at: session.finishedAt ?? session.startedAt }] : [];
+  })
+    // History is stored newest first, so same-day sessions need their own time order: the last one done must come last.
+    .sort((first, second) => first.planned.date.localeCompare(second.planned.date) || first.at - second.at)
+    .map(({ planned }) => planned);
 }
 
 function nextRoutineOfType(plan: TrainingPlan, type: PlanType, sessions: readonly PlanSession[]): string {
