@@ -60,3 +60,9 @@ test("deriving alternatives does not mutate or invent catalog exercises", () => 
   assert.ok(alternatives.every((exercise) => catalogKeys.has(exercise.exerciseKey)));
   assert.deepEqual(exercises.BUILT_IN_EXERCISES, before);
 });
+
+test("every assisted catalog exercise records assistance, so progression never adds assistance", () => {
+  const assisted = exercises.BUILT_IN_EXERCISES.filter((exercise) => /assist/i.test(exercise.name));
+  assert.ok(assisted.length >= 5);
+  for (const exercise of assisted) assert.equal(exercise.weightMode, "assistance", exercise.name);
+});

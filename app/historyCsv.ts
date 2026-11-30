@@ -51,9 +51,11 @@ function csvRow(values: CsvValue[]): string {
 
 export function buildHistoryCsv(history: WorkoutSession[]): string {
   const rows = history.flatMap((session) => {
+    // Match History and reports: time spent paused (session rescue, the 3-hour check) is not workout time.
+    const pausedMs = Math.max(0, session.timerPausedDurationMs ?? 0);
     const durationSeconds = session.finishedAt === undefined
       ? ""
-      : Math.max(0, Math.round((session.finishedAt - session.startedAt) / 1_000));
+      : Math.max(0, Math.round((session.finishedAt - session.startedAt - pausedMs) / 1_000));
     const sessionValues: CsvValue[] = [
       session.workoutDate,
       session.name,

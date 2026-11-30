@@ -105,7 +105,7 @@ import { carryPreviousReps, prefillExerciseFromPrevious, workoutFromTemplate } f
 import { applyNextWorkoutProgression, getWorkoutStartingWeightIncreases, resolveProgressionRepTarget } from "./workoutProgression";
 import { progressionIncrementKg } from "./progressionIncrements";
 import { customExerciseUsage, deleteCustomExercise, renameCustomExercise } from "./customExercises";
-import { exerciseUseCounts, replaceExerciseEverywhere, templateFromWorkout, workoutDiffersFromTemplate } from "./templateSync";
+import { exerciseUseCounts, replaceExerciseEverywhere, templateFromWorkout, unmovableExerciseRows, workoutDiffersFromTemplate } from "./templateSync";
 import {
   buildPeriodProgress,
   type ProgressPeriod,
@@ -132,6 +132,8 @@ import { ArrowDown, ArrowUp, CaretDown, Check, ClockCounterClockwise, DotsThree,
 import { createExistingUserPreviewData, createPreviewData, createProgressionPreviewData } from "./preview-data";
 import { TemplateLibrary } from "./TemplateLibrary";
 import { WORKOUT_TEMPLATES } from "./workoutTemplates";
+import { findSessionRecords } from "./sessionRecords";
+import { WorkoutSummary, type SummaryStat } from "./WorkoutSummary";
 
 type Tab = "workout" | "history" | "progress" | "settings";
 type ThemeMode = "light" | "dark";
@@ -427,6 +429,16 @@ function exerciseWeightMode(exercise: WorkoutExercise | RoutineExercise | Exerci
   return resolveExerciseWeightMode(exercise, catalog?.weightMode);
 }
 
+function measurementLabel(tracking: ExerciseTracking): string {
+  if (tracking === "reps") return "reps only";
+  if (tracking === "duration") return "time";
+  return tracking === "distance-duration" ? "distance and time" : "weight and reps";
+}
+
+function loadMeaning(mode: ExerciseWeightMode): string {
+  return mode === "assistance" ? "assistance" : mode === "added" ? "added weight" : "weight lifted";
+}
+
 function weightLabel(mode: ExerciseWeightMode, unit: WeightUnit): string {
   return `${mode === "assistance" ? "Assistance " : mode === "added" ? "Added " : ""}${unit}`;
 }
@@ -507,15 +519,29 @@ function PreviousValue({ set, tracking, unit, weightMode }: {
   </span>;
 }
 
-function sessionMetric(session: WorkoutSession, unit: WeightUnit): { label: string; value: string } {
+type SessionMetric = { label: string; value: string; amount: number; format: (amount: number) => string };
+
+function sessionMetric(session: WorkoutSession, unit: WeightUnit): SessionMetric {
+  const metric = (label: string, amount: number, format: (value: number) => string): SessionMetric =>
+    ({ label, amount, format, value: format(amount) });
   const volume = workoutVolumeKg(session);
-  if (volume > 0) return { label: "VOLUME", value: formatVolume(volume, unit) };
+  if (volume > 0) return metric("VOLUME", volume, (kg) => formatVolume(kg, unit));
   const sets = completedSetSegments(session);
   const distance = sets.reduce((sum, set) => sum + (set.distanceMeters ?? 0), 0);
-  if (distance > 0) return { label: "DISTANCE", value: `${formatDistanceKm(distance)} km` };
+  if (distance > 0) return metric("DISTANCE", distance, (meters) => `${formatDistanceKm(meters)} km`);
   const duration = sets.reduce((sum, set) => sum + (set.durationSeconds ?? 0), 0);
-  if (duration > 0) return { label: "EXERCISE TIME", value: formatSetDuration(duration) };
-  return { label: "REPS", value: String(sets.reduce((sum, set) => sum + set.reps, 0)) };
+  if (duration > 0) return metric("EXERCISE TIME", duration, (seconds) => formatSetDuration(Math.round(seconds)));
+  return metric("REPS", sets.reduce((sum, set) => sum + set.reps, 0), (reps) => String(Math.round(reps)));
+}
+
+function summaryStats(session: WorkoutSession, unit: WeightUnit): SummaryStat[] {
+  const drops = completedDropSegments(session).length;
+  const metric = sessionMetric(session, unit);
+  return [
+    { label: "TIME", value: workoutElapsedSeconds(session, session.finishedAt ?? session.startedAt), format: (seconds) => formatDuration(Math.round(seconds)) },
+    { label: "SETS", value: completedSets(session).length, format: (sets) => String(Math.round(sets)), detail: drops ? `+ ${drops} ${drops === 1 ? "drop" : "drops"}` : undefined },
+    { label: metric.label, value: metric.amount, format: metric.format },
+  ];
 }
 
 type EditableSet = WorkoutSet;
@@ -598,6 +624,7 @@ function Modal({
   initialFocus = "form",
   descriptionId,
   closeLabel = "Close",
+  className = "",
 }: {
   title: string;
   eyebrow?: string;
@@ -607,6 +634,7 @@ function Modal({
   initialFocus?: "form" | "close" | "primary";
   descriptionId?: string;
   closeLabel?: string;
+  className?: string;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
@@ -694,7 +722,7 @@ function Modal({
     >
       <section
         ref={dialogRef}
-        className={`modal-sheet ${wide ? "modal-wide" : ""}`}
+        className={`modal-sheet ${wide ? "modal-wide" : ""} ${className}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -1777,6 +1805,7 @@ export default function StrongerApp() {
       plateCalculatorDraft.inventory,
     )
     : null, [plateCalculatorDraft]);
+  const summaryRecords = useMemo(() => summary ? findSessionRecords(summary, data.history) : [], [data.history, summary]);
 
   function openProgressDetails(exerciseKey?: string) {
     if (exerciseKey) setSelectedExerciseKey(exerciseKey);
@@ -1920,6 +1949,20 @@ export default function StrongerApp() {
       routines: current.routines.map((item) => item.id === routine.id ? templateFromWorkout(item, session, makeId) : item),
     }));
     setMessage(`${routine.name} now matches this workout.`);
+  }
+
+  function chooseMergeTarget(target: ExerciseCatalogItem) {
+    if (!mergeSource) return;
+    const to = { tracking: exerciseTracking(target), weightMode: exerciseWeightMode(target) };
+    if (unmovableExerciseRows(data, mergeSource.source.exerciseKey, to, mergeSource.includeHistory) > 0) {
+      setMessage(to.tracking !== exerciseTracking(mergeSource.source)
+        ? `${target.name} records ${measurementLabel(to.tracking)}, so it cannot take over sets logged as ${measurementLabel(exerciseTracking(mergeSource.source))}.`
+        : to.weightMode === "assistance"
+          ? `${mergeSource.source.name} has drop sets, which an assisted exercise like ${target.name} cannot record.`
+          : `Some of ${mergeSource.source.name}'s logged sets are recorded differently, so they cannot move to ${target.name}.`);
+      return;
+    }
+    setMergeSource({ ...mergeSource, target });
   }
 
   function mergeSavedExercise() {
@@ -2319,9 +2362,13 @@ export default function StrongerApp() {
       return;
     }
     const completingFinalSegment = !target.completed && isFinalSetSegment(exercise, target);
+    // The last set of the whole workout needs no rest countdown; point to Finish instead.
+    const completesWorkout = !target.completed && Boolean(data.activeWorkout?.exercises.every((item) =>
+      item.sets.every((set) => set.id === setId || set.completed)));
+    if (completesWorkout) setMessage("All sets done. Tap Finish to save your workout.");
     updateActive((workout) => ({
       ...workout,
-      restEndsAt: completingFinalSegment
+      restEndsAt: completingFinalSegment && !completesWorkout
         ? exercise.restSeconds > 0
           ? timestamp + exercise.restSeconds * 1000
           : undefined
@@ -2425,6 +2472,13 @@ export default function StrongerApp() {
     const active = data.activeWorkout;
     if (!active || finishingRef.current ||
       (options.expectedWorkoutId !== undefined && active.id !== options.expectedWorkoutId)) return false;
+    if (!options.skipIncompleteConfirmation && completedSets(active).length === 0) {
+      // Saving would only add an empty entry to History, so offer the honest alternative.
+      if (window.confirm("No sets are marked complete, so there is nothing to save. Discard this workout?")) {
+        discardWorkout(active.id);
+      }
+      return false;
+    }
     if (data.history.length >= MAX_HISTORY_SESSIONS) {
       setMessage("The history safety limit has been reached. Export a backup and remove an old workout before finishing this one.");
       return false;
@@ -2450,12 +2504,26 @@ export default function StrongerApp() {
     setSessionRescuePrompt(null);
     setEditingWorkout(false);
     setWorkoutMinimized(false);
+    // A pending "tap Finish" nudge must not sit on top of the celebration.
+    setMessage("");
     setSummary(finished);
     if (!previewMode) void requestPersistentStorage();
     window.setTimeout(() => {
       finishingRef.current = false;
     }, 500);
     return true;
+  }
+
+  function discardWorkout(expectedWorkoutId: string) {
+    rescueEligibleWorkoutIdRef.current = null;
+    dismissedRescuePromptRef.current = null;
+    setSessionRescuePrompt(null);
+    setEditingWorkout(false);
+    setWorkoutMinimized(false);
+    setData((current) => current.activeWorkout?.id === expectedWorkoutId
+      ? { ...current, activeWorkout: null }
+      : current);
+    setMessage("Workout discarded. Nothing was added to History.");
   }
 
   function dismissSessionRescue() {
@@ -2787,6 +2855,8 @@ export default function StrongerApp() {
     (total, exercise) => total + exercise.sets.filter(isDropSegment).length,
     0,
   ) ?? 0;
+  const workoutReadyToFinish = Boolean(activeWorkout?.exercises.some((exercise) => exercise.sets.length > 0)) &&
+    Boolean(activeWorkout?.exercises.every((exercise) => exercise.sets.every((set) => set.completed)));
   const isLogging = tab === "workout" && Boolean(activeWorkout) && !workoutMinimized;
   const actionExercise = activeWorkout?.exercises.find((exercise) => exercise.id === exerciseAction?.id);
   const actionExerciseIndex = activeWorkout?.exercises.findIndex((exercise) => exercise.id === exerciseAction?.id) ?? -1;
@@ -2811,7 +2881,9 @@ export default function StrongerApp() {
     <div className={`app-shell ${isLogging ? "is-logging" : ""}`}>
       {isLogging ? <header className="topbar compact-workout-toolbar">
         <div className="topbar-actions"><button className="workout-minimize-button" type="button" aria-label="Minimize workout" onClick={() => setWorkoutMinimized(true)}><CaretDown size={21} aria-hidden="true" /></button><span className="timer-pill" aria-label="Workout timer"><Timer size={18} aria-hidden="true" /><span>Workout</span></span></div>
-        <button className="finish-button" type="button" onClick={() => finishWorkout()}>Finish</button>
+        <button className={`finish-button${workoutReadyToFinish ? " is-ready" : ""}`} type="button" aria-label={workoutReadyToFinish ? "Finish workout, all sets done" : "Finish workout"} onClick={() => finishWorkout()}>
+          {workoutReadyToFinish ? <Check size={16} weight="bold" aria-hidden="true" /> : null}Finish
+        </button>
       </header> : <AppHeader activeWorkout={activeWorkout} now={now} onOpenSettings={() => setTab("settings")} />}
 
       {updateReady ? (
@@ -3052,13 +3124,7 @@ export default function StrongerApp() {
                 type="button"
                 onClick={() => {
                   if (!window.confirm("Discard this unfinished workout? This cannot be undone.")) return;
-                  const expectedWorkoutId = activeWorkout.id;
-                  rescueEligibleWorkoutIdRef.current = null;
-                  dismissedRescuePromptRef.current = null;
-                  setSessionRescuePrompt(null);
-                  setData((current) => current.activeWorkout?.id === expectedWorkoutId
-                    ? { ...current, activeWorkout: null }
-                    : current);
+                  discardWorkout(activeWorkout.id);
                 }}
               >Discard workout</button>
               </fieldset>
@@ -4035,24 +4101,29 @@ export default function StrongerApp() {
       ) : null}
 
       {summary ? (
-        <Modal eyebrow="WORKOUT SAVED" title="Good work." onClose={() => setSummary(null)}>
-          <div className="summary-mark" aria-hidden="true">✓</div>
-          <p className="summary-copy">{summary.name} is now in your history and progress.</p>
-          <div className="detail-summary">
-            <div><small>TIME</small><strong>{formatDuration(workoutElapsedSeconds(summary, now))}</strong></div>
-            <div><small>SETS / DROPS</small><strong>{completedSets(summary).length} / {completedDropSegments(summary).length}</strong></div>
-            <div><small>{sessionMetric(summary, unit).label}</small><strong>{sessionMetric(summary, unit).value}</strong></div>
-          </div>
-          {(() => {
-            const routine = data.routines.find((item) => item.id === summary.sourceRoutineId);
-            return routine && workoutDiffersFromTemplate(summary, routine) ? (
-              <div className="template-update-card">
-                <p>You changed exercises or sets compared with <strong>{routine.name}</strong>.</p>
-                <button className="secondary-button full-width" type="button" onClick={() => updateTemplateFromWorkout(summary)}>Update template</button>
-              </div>
-            ) : null;
-          })()}
-          <button className="primary-button" type="button" onClick={() => { setSummary(null); setTab("history"); }}>View in history</button>
+        <Modal
+          eyebrow="WORKOUT SAVED"
+          title={summaryRecords.length ? "New personal best!" : "Good work."}
+          onClose={() => setSummary(null)}
+          className="celebration-sheet"
+        >
+          <WorkoutSummary
+            workoutName={summary.name}
+            stats={summaryStats(summary, unit)}
+            records={summaryRecords}
+            unit={unit}
+            onViewHistory={() => { setSummary(null); setTab("history"); }}
+          >
+            {(() => {
+              const routine = data.routines.find((item) => item.id === summary.sourceRoutineId);
+              return routine && workoutDiffersFromTemplate(summary, routine) ? (
+                <div className="template-update-card">
+                  <p>You changed exercises or sets compared with <strong>{routine.name}</strong>.</p>
+                  <button className="secondary-button full-width" type="button" onClick={() => updateTemplateFromWorkout(summary)}>Update template</button>
+                </div>
+              ) : null;
+            })()}
+          </WorkoutSummary>
         </Modal>
       ) : null}
 
@@ -4063,6 +4134,9 @@ export default function StrongerApp() {
             return (
               <div className="form-stack">
                 <p>{mergeSource.source.name} → <strong>{mergeSource.target.name}</strong> in {counts.templates} {counts.templates === 1 ? "template" : "templates"}.</p>
+                {exerciseWeightMode(mergeSource.source) !== exerciseWeightMode(mergeSource.target) ? (
+                  <p className="exercise-note">Logged weights will be read as {loadMeaning(exerciseWeightMode(mergeSource.target))} instead of {loadMeaning(exerciseWeightMode(mergeSource.source))}. Choose another exercise if that is not what they recorded.</p>
+                ) : null}
                 {counts.workouts ? <label className="checkbox-row">
                   <input type="checkbox" checked={mergeSource.includeHistory} onChange={(event) => setMergeSource({ ...mergeSource, includeHistory: event.target.checked })} />
                   <span>Also move {counts.workouts} past {counts.workouts === 1 ? "workout" : "workouts"}, so previous weights and progression carry over. Logged sets are not changed.</span>
@@ -4072,8 +4146,11 @@ export default function StrongerApp() {
               </div>
             );
           })() : (
-            <ExercisePicker catalog={exerciseCatalog.filter((item) => item.category !== "Saved")} onCreateCustom={createCustomExercise}
-              onSelect={(target) => setMergeSource({ ...mergeSource, target })} />
+            <>
+              <p className="exercise-action-summary">Showing exercises that record {measurementLabel(exerciseTracking(mergeSource.source))}, like {mergeSource.source.name}, so its logged sets keep their meaning.</p>
+              <ExercisePicker catalog={exerciseCatalog.filter((item) => item.category !== "Saved" && exerciseTracking(item) === exerciseTracking(mergeSource.source))} onCreateCustom={createCustomExercise}
+                onSelect={chooseMergeTarget} />
+            </>
           )}
         </Modal>
       ) : null}

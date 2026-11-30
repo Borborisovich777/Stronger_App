@@ -1,8 +1,13 @@
-import type { ExerciseTracking, ExerciseWeightMode } from "./exercise-tracking";
-import type { Routine, RoutineExercise, StrongerData, WorkoutExercise, WorkoutSession } from "./storage";
+import { resolveExerciseTracking, resolveExerciseWeightMode, type ExerciseTracking, type ExerciseWeightMode, type SetMeasurements } from "./exercise-tracking";
+import { MAX_TARGET_SETS, type Routine, type RoutineExercise, type StrongerData, type WorkoutExercise, type WorkoutSession } from "./storage";
 
 function workingSets(exercise: WorkoutExercise) {
   return exercise.sets.filter((set) => !set.dropSetOf);
+}
+
+/** Templates plan at most MAX_TARGET_SETS per exercise, however many sets a workout logged. */
+function plannedSetCount(exercise: WorkoutExercise): number {
+  return Math.min(workingSets(exercise).length, MAX_TARGET_SETS);
 }
 
 function plannedShape(exercises: { exerciseKey: string }[], setCounts: number[]): string {
@@ -12,7 +17,7 @@ function plannedShape(exercises: { exerciseKey: string }[], setCounts: number[])
 /** True when the workout's exercises, their order or their working-set counts differ from its template. */
 export function workoutDiffersFromTemplate(workout: WorkoutSession, routine: Routine): boolean {
   const done = workout.exercises.filter((exercise) => workingSets(exercise).length > 0);
-  return plannedShape(done, done.map((exercise) => workingSets(exercise).length)) !==
+  return plannedShape(done, done.map(plannedSetCount)) !==
     plannedShape(routine.exercises, routine.exercises.map((exercise) => exercise.targetSets));
 }
 
@@ -34,7 +39,7 @@ export function templateFromWorkout(routine: Routine, workout: WorkoutSession, c
     const sets = workingSets(exercise);
     const matched = matches[position] >= 0 ? routine.exercises[matches[position]] : undefined;
     if (matched) {
-      return { ...matched, name: exercise.name, targetSets: sets.length, restSeconds: exercise.restSeconds, notes: exercise.notes ?? matched.notes };
+      return { ...matched, name: exercise.name, targetSets: plannedSetCount(exercise), restSeconds: exercise.restSeconds, notes: exercise.notes ?? matched.notes };
     }
     const slot = routine.exercises[position];
     const inheritsSlot = slot !== undefined && !used.has(position);
@@ -46,7 +51,7 @@ export function templateFromWorkout(routine: Routine, workout: WorkoutSession, c
       name: exercise.name,
       tracking: exercise.tracking,
       weightMode: exercise.weightMode,
-      targetSets: sets.length,
+      targetSets: plannedSetCount(exercise),
       targetWeightKg: first.weightKg,
       targetReps: inheritsSlot ? slot.targetReps : Math.max(1, first.reps),
       ...(inheritsSlot && slot.progressionRepTarget !== undefined ? { progressionRepTarget: slot.progressionRepTarget } : {}),
@@ -66,15 +71,53 @@ export type ExerciseIdentity = {
   weightMode?: ExerciseWeightMode;
 };
 
+/** A template, program-copy, active-workout or history row: whatever a merge can relabel. */
+type MovableExercise = {
+  exerciseKey: string;
+  tracking?: ExerciseTracking;
+  weightMode?: ExerciseWeightMode;
+  targetReps?: number;
+  targetDurationSeconds?: number;
+  targetDistanceMeters?: number;
+  sets?: (SetMeasurements & { dropSetOf?: string })[];
+};
+
+/**
+ * A merge only relabels rows, so logged numbers must keep their meaning: reps
+ * never become seconds or distance, and drop sets never move to an assisted
+ * exercise, which cannot record them. A different load mode is allowed (a
+ * legacy row may really have been assistance); it changes how weights are read.
+ */
+export function canMoveExerciseRow(exercise: MovableExercise, to: Pick<ExerciseIdentity, "tracking" | "weightMode">): boolean {
+  if (to.tracking !== undefined && resolveExerciseTracking(exercise) !== to.tracking) return false;
+  const weightMode = to.weightMode ?? resolveExerciseWeightMode(exercise);
+  return weightMode !== "assistance" || !exercise.sets?.some((set) => set.dropSetOf);
+}
+
+function exerciseRows(data: StrongerData, includeHistory: boolean): MovableExercise[] {
+  return [
+    ...data.routines.flatMap((routine) => routine.exercises),
+    ...(data.programBlocks ?? []).flatMap((block) => block.exercises),
+    ...(data.activeWorkout?.exercises ?? []),
+    ...(includeHistory ? data.history.flatMap((session) => session.exercises) : []),
+  ];
+}
+
+/** How many uses of an exercise a merge into `to` would have to leave behind. */
+export function unmovableExerciseRows(data: StrongerData, fromKey: string, to: Pick<ExerciseIdentity, "tracking" | "weightMode">, includeHistory: boolean): number {
+  return exerciseRows(data, includeHistory).filter((row) => row.exerciseKey === fromKey && !canMoveExerciseRow(row, to)).length;
+}
+
 /**
  * Point every use of one exercise at another: templates, program copies, the
  * workout in progress and, when asked, finished history. Logged sets are kept
- * unchanged; only the exercise they belong to changes.
+ * unchanged; only the exercise they belong to changes. Rows the target cannot
+ * record (see canMoveExerciseRow) are left where they are.
  */
 export function replaceExerciseEverywhere(data: StrongerData, fromKey: string, to: ExerciseIdentity, includeHistory: boolean): StrongerData {
   if (fromKey === to.exerciseKey) return data;
-  const swap = <T extends { exerciseKey: string; name: string; tracking?: ExerciseTracking; weightMode?: ExerciseWeightMode }>(exercise: T): T =>
-    exercise.exerciseKey === fromKey
+  const swap = <T extends MovableExercise & { name: string }>(exercise: T): T =>
+    exercise.exerciseKey === fromKey && canMoveExerciseRow(exercise, to)
       ? { ...exercise, exerciseKey: to.exerciseKey, name: to.name, tracking: to.tracking ?? exercise.tracking, weightMode: to.weightMode ?? exercise.weightMode }
       : exercise;
   const uses = (exercises: { exerciseKey: string }[]) => exercises.some((exercise) => exercise.exerciseKey === fromKey);

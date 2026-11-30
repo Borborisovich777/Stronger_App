@@ -87,3 +87,9 @@ test("a step above 50% of the working load is never applied", () => {
   const input = lateralRaiseFixture(4, 30);
   assert.deepEqual(applyNextWorkoutProgression(input.routine, input.workout, input.history, byExercise, 100_000).increases, []);
 });
+
+test("a barbell variant of a machine movement steps like a barbell", () => {
+  assert.equal(kind("hack-squat-barbell", "Hack Squat (Barbell)"), "barbell");
+  assert.equal(kind("hack-squat", "Hack squat"), "machine");
+  assert.equal(progressionIncrementKg({ exerciseKey: "hack-squat-barbell", name: "Hack Squat (Barbell)" }, "kg"), 2.5);
+});
