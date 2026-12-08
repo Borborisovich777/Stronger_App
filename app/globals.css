@@ -5400,6 +5400,17 @@ body.is-reordering-exercises {
   --chrome-border: #433a59;
 }
 
+/*
+ * Notices (template update, plan notes) use light-only colours above, and each preset's
+ * light block outranks the plain dark theme. In dark mode they get a dark tinted surface,
+ * otherwise their light text sits on a pale background and disappears.
+ */
+:root[data-theme="dark"],
+:root[data-theme="dark"][data-palette] {
+  --notice-bg: color-mix(in srgb, var(--accent) 12%, var(--surface-soft));
+  --notice-border: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
 /* Non-lime presets carry their colour into the main actions. */
 :root[data-palette="ocean"] :is(.primary-button, .finish-button),
 :root[data-palette="teal"] :is(.primary-button, .finish-button),
